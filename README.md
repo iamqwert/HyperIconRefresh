@@ -1,11 +1,11 @@
 # HyperIconRefresh
 
-修复 HyperOS 4（Android 17）在切换桌面壁纸或系统深浅色后，桌面主题图标（Themed Icons）不刷新的问题。采用与系统深色模式一致的“息屏后无感刷新”策略，不打断当前亮屏操作。
+修复 HyperOS 4 在切换桌面壁纸或系统深浅色后，桌面主题图标（Themed Icons）不刷新的问题。采用与系统深色模式一致的“息屏后无感刷新”策略，不打断当前亮屏操作。
 
 ## 要求
 
-- HyperOS 4 / Android 16+（当前在 Android 17 实机验证；`compileSdk 37`，`minSdk 36`）
-- LSPosed，libxposed API 102
+- HyperOS 4 / Android 16+
+- libxposed API 102 框架
 - 模块作用域：`com.android.systemui` 与 `system`
 
 ## 原理
@@ -29,20 +29,21 @@
 
 ## 安装
 
-1. 安装 `HyperIconRefresh-v4.0.1-api102.apk`。
-2. 在 LSPosed 中启用模块，作用域勾选“系统界面”（`com.android.systemui`）和“系统”（`system`）。
-3. 重启设备后生效。
+1. 从 Release 下载最新版 APK 并安装。
+2. 在 LSPosed 中启用模块，作用域勾选“系统界面”（`com.android.systemui`）与“系统框架”（`system`）。
+3. 重启设备后生效；由于作用域包含系统框架，后续更新也需重启。
 4. 切换壁纸或系统深浅色后，息屏再亮屏即可看到图标更新。
 
 ## 构建
 
-`build.ps1` 使用 Android Studio JBR、Android SDK（Platform 37、Build Tools 37.0.0）、Gradle 缓存中的 libxposed API 102 jar 以及 `~/.android/debug.keystore` 直接编译、打包并签名：
+`build.ps1` 直接调用 Android Studio JBR 与 Android SDK 命令行工具完成编译、dex、打包、对齐和签名，签名使用 `~/.android/debug.keystore`（不存在时自动生成）：
 
 ```powershell
 pwsh -File build.ps1
 ```
 
-脚本顶部写死了本机 Android Studio JBR 与 SDK 路径，环境不同时按实际位置修改；产物为 `HyperIconRefresh-v4.0.1-api102.apk`。
+- 脚本顶部配置 JDK、Android SDK Platform / Build Tools 路径，libxposed API jar 从本机 Gradle 缓存中查找；环境不同时按实际位置修改。
+- SDK 版本、版本号与 APK 输出名在 `app/build.gradle.kts` 与 `build.ps1` 中维护，产物为项目根目录下的 `HyperIconRefresh-v<version>-api102.apk`。
 
 ## 日志
 
