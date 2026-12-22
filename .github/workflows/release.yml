@@ -82,7 +82,7 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_PATH" --clobber
+            echo "Release $TAG already exists, skipping"
           else
             gh release create "$TAG" "$APK_PATH" --title "$TAG" --notes "Signed release APK for ${TAG}." --target "$GITHUB_SHA"
           fi
@@ -101,7 +101,7 @@ jobs:
           fi
           module_repo="Xposed-Modules-Repo/io.github.iamqwert.hypericon"
           if GH_TOKEN="$MODULE_REPO_TOKEN" gh release view "$MODULE_TAG" -R "$module_repo" >/dev/null 2>&1; then
-            GH_TOKEN="$MODULE_REPO_TOKEN" gh release upload "$MODULE_TAG" "$APK_PATH" -R "$module_repo" --clobber
+            echo "Release $MODULE_TAG already exists in $module_repo, skipping"
           else
             GH_TOKEN="$MODULE_REPO_TOKEN" gh release create "$MODULE_TAG" "$APK_PATH" -R "$module_repo" \
               --title "$VERSION_NAME" \
