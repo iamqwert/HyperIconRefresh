@@ -105,6 +105,5 @@ jobs:
           else
             GH_TOKEN="$MODULE_REPO_TOKEN" gh release create "$MODULE_TAG" "$APK_PATH" -R "$module_repo" \
               --title "$VERSION_NAME" \
-              --notes "HyperIconRefresh ${VERSION_NAME}. Source: https://github.com/${GITHUB_REPOSITORY}" \
-              --target "$GITHUB_SHA"
+              --notes "HyperIconRefresh ${VERSION_NAME}. Source: https://github.com/${GITHUB_REPOSITORY}"
           fi
