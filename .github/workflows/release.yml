@@ -58,11 +58,15 @@ jobs:
       - name: Prepare APK
         id: apk
         run: |
-          version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
-          out="HyperIconRefresh-v${version}-api102.apk"
+          version_name=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+          version_code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          test -n "$version_name" && test -n "$version_code"
+          out="HyperIconRefresh-v${version_name}-api102.apk"
           cp app/build/outputs/apk/release/app-release.apk "$out"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$out"
           echo "path=$out" >> "$GITHUB_OUTPUT"
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "module_tag=${version_code}-${version_name}" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -81,4 +85,26 @@ jobs:
             gh release upload "$TAG" "$APK_PATH" --clobber
           else
             gh release create "$TAG" "$APK_PATH" --title "$TAG" --notes "Signed release APK for ${TAG}." --target "$GITHUB_SHA"
+          fi
+
+      - name: Publish Xposed Module Repo Release
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        env:
+          MODULE_REPO_TOKEN: ${{ secrets.MODULE_REPO_TOKEN }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+          MODULE_TAG: ${{ steps.apk.outputs.module_tag }}
+          VERSION_NAME: ${{ steps.apk.outputs.version_name }}
+        run: |
+          if [ -z "$MODULE_REPO_TOKEN" ]; then
+            echo "::error::MODULE_REPO_TOKEN secret is not configured"
+            exit 1
+          fi
+          module_repo="Xposed-Modules-Repo/io.github.iamqwert.hypericon"
+          if GH_TOKEN="$MODULE_REPO_TOKEN" gh release view "$MODULE_TAG" -R "$module_repo" >/dev/null 2>&1; then
+            GH_TOKEN="$MODULE_REPO_TOKEN" gh release upload "$MODULE_TAG" "$APK_PATH" -R "$module_repo" --clobber
+          else
+            GH_TOKEN="$MODULE_REPO_TOKEN" gh release create "$MODULE_TAG" "$APK_PATH" -R "$module_repo" \
+              --title "$VERSION_NAME" \
+              --notes "HyperIconRefresh ${VERSION_NAME}. Source: https://github.com/${GITHUB_REPOSITORY}" \
+              --target "$GITHUB_SHA"
           fi

@@ -57,7 +57,7 @@ pwsh -File build.ps1
 
 ## 发布
 
-推送 `v*` tag 会触发 GitHub Actions 构建并签名 APK，自动创建或更新对应的 GitHub Release；也可在 Actions 页面手动触发。签名密钥库及密码通过仓库 Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`）注入，不随仓库分发。
+推送 `v*` tag 会触发 GitHub Actions 构建并签名 APK，自动创建或更新 GitHub Release，并同步发布到 LSPosed 官方模块仓库 `Xposed-Modules-Repo/io.github.iamqwert.hypericon`（Release tag 为 `<versionCode>-<versionName>`）；也可在 Actions 页面手动触发。签名密钥库及密码通过仓库 Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`）注入，官方模块仓库发布使用 `MODULE_REPO_TOKEN`，均不随仓库分发。
 
 ## 日志
 

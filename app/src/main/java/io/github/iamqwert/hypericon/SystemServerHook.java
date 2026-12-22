@@ -1,4 +1,4 @@
-package dev.refresh.hypericon;
+package io.github.iamqwert.hypericon;
 
 import android.app.ActivityManager;
 import android.content.BroadcastReceiver;

@@ -12,11 +12,11 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "dev.refresh.hypericon"
+    namespace = "io.github.iamqwert.hypericon"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.refresh.hypericon"
+        applicationId = "io.github.iamqwert.hypericon"
         minSdk = 36
         targetSdk = 37
         versionCode = 10

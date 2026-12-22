@@ -57,7 +57,7 @@ pwsh -File build.ps1
 
 ## Releases
 
-Pushing a `v*` tag triggers GitHub Actions to build and sign the APK and create or update the corresponding GitHub Release; it can also be triggered manually from the Actions page. The signing keystore and passwords are injected via repository Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and are not distributed with the repository.
+Pushing a `v*` tag triggers GitHub Actions to build and sign the APK, create or update the GitHub Release, and publish the same APK to the LSPosed official module repository `Xposed-Modules-Repo/io.github.iamqwert.hypericon` (Release tag `<versionCode>-<versionName>`); it can also be triggered manually from the Actions page. The signing keystore and passwords are injected via repository Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), and `MODULE_REPO_TOKEN` is used for the official module repository; none are distributed with the repository.
 
 ## Logs
 

@@ -1,4 +1,4 @@
-package dev.refresh.hypericon;
+package io.github.iamqwert.hypericon;
 
 import android.app.WallpaperColors;
 import android.util.Log;
