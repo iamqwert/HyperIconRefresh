@@ -55,6 +55,10 @@ pwsh -File build.ps1
 - JDK and Android SDK Platform / Build Tools paths are configured at the top of the script; the libxposed API jar is located in the local Gradle cache. Adjust them to your environment.
 - SDK versions, version number, and APK output name are maintained in `app/build.gradle.kts` and `build.ps1`. The output is `HyperIconRefresh-v<version>-api102.apk` in the project root.
 
+## Releases
+
+Pushing a `v*` tag triggers GitHub Actions to build and sign the APK and create or update the corresponding GitHub Release; it can also be triggered manually from the Actions page. The signing keystore and passwords are injected via repository Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and are not distributed with the repository.
+
 ## Logs
 
 Filter by `HyperIconRefresh`, `HyperIconRefresh-SystemUI`, and `HyperIconRefresh-SystemServer`:

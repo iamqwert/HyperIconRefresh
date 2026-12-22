@@ -55,6 +55,10 @@ pwsh -File build.ps1
 - 脚本顶部配置 JDK、Android SDK Platform / Build Tools 路径，libxposed API jar 从本机 Gradle 缓存中查找；环境不同时按实际位置修改。
 - SDK 版本、版本号与 APK 输出名在 `app/build.gradle.kts` 与 `build.ps1` 中维护，产物为项目根目录下的 `HyperIconRefresh-v<version>-api102.apk`。
 
+## 发布
+
+推送 `v*` tag 会触发 GitHub Actions 构建并签名 APK，自动创建或更新对应的 GitHub Release；也可在 Actions 页面手动触发。签名密钥库及密码通过仓库 Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`）注入，不随仓库分发。
+
 ## 日志
 
 过滤 `HyperIconRefresh`、`HyperIconRefresh-SystemUI`、`HyperIconRefresh-SystemServer`：
