@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="module_description">修复 HyperOS 4.0 壁纸/深浅色切换后图标不刷新：系统 UI 仅保留壁纸取色绕过；系统服务按 HyperOS 风格在息屏状态下静默刷新桌面（屏幕已灭时立即执行；亮屏时在下次息屏立即执行）</string>
+</resources>
