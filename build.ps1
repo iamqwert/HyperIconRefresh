@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { throw "App compile failed" }
 # 2. Dex ONLY app_cls (libxposed api is compileOnly)
 $classFiles = Get-ChildItem -Recurse "$out\app_cls" -Filter *.class | ForEach-Object { $_.FullName }
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-& "$bt\d8.bat" --min-api 35 --lib $androidJar --lib $libxposedJar --output "$out\dex" $classFiles
+& "$bt\d8.bat" --min-api 36 --lib $androidJar --lib $libxposedJar --output "$out\dex" $classFiles
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
 # 3. Compile resources & link APK
@@ -34,7 +34,7 @@ foreach ($rf in $resFiles) {
     if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed on $rf" }
 }
 $flatFiles = Get-ChildItem "$out\res_flat" -Filter *.flat | ForEach-Object { $_.FullName }
-& "$bt\aapt2.exe" link -I $androidJar --manifest "$proj\app\src\main\AndroidManifest.xml" --min-sdk-version 35 --target-sdk-version 37 --version-code 10 --version-name "4.0.1" -o "$out\unsigned.apk" $flatFiles
+& "$bt\aapt2.exe" link -I $androidJar --manifest "$proj\app\src\main\AndroidManifest.xml" --min-sdk-version 36 --target-sdk-version 37 --version-code 10 --version-name "4.0.1" -o "$out\unsigned.apk" $flatFiles
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 # 4. Insert classes.dex + META-INF/xposed/* into APK

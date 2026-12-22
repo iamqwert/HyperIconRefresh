@@ -4,7 +4,7 @@
 
 ## 要求
 
-- HyperOS 4 / Android 17（`compileSdk 37`，`minSdk 35`）
+- HyperOS 4 / Android 16+（当前在 Android 17 实机验证；`compileSdk 37`，`minSdk 36`）
 - LSPosed，libxposed API 102
 - 模块作用域：`com.android.systemui` 与 `system`
 

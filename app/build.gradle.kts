@@ -8,7 +8,7 @@ android {
 
     defaultConfig {
         applicationId = "dev.refresh.hypericon"
-        minSdk = 35
+        minSdk = 36
         targetSdk = 37
         versionCode = 10
         versionName = "4.0.1"
