@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="io.github.iamqwert.hypericon">
 
+    <!-- Xposed 模块无启动入口，不需要应用图标 -->
     <application
-        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:description="@string/module_description"
-        android:label="HyperIconRefresh" />
+        android:label="HyperIconRefresh"
+        tools:ignore="MissingApplicationIcon" />
 
 </manifest>

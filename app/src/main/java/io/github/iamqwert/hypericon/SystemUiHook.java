@@ -1,5 +1,6 @@
 package io.github.iamqwert.hypericon;
 
+import android.annotation.SuppressLint;
 import android.app.WallpaperColors;
 import android.util.Log;
 import android.util.SparseArray;
@@ -10,6 +11,7 @@ import java.lang.reflect.Method;
 
 import io.github.libxposed.api.XposedModule;
 
+@SuppressLint("PrivateApi") // LSPosed 模块依赖反射访问隐藏 API
 final class SystemUiHook {
     private static final String TAG = MainHook.TAG + "-SystemUI";
 

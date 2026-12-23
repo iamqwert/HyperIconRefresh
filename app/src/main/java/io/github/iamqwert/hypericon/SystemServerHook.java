@@ -1,5 +1,6 @@
 package io.github.iamqwert.hypericon;
 
+import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -28,6 +29,7 @@ import io.github.libxposed.api.XposedModule;
  * process is stopped and its cache is cleared, so it cold-starts later with
  * fresh icon caches / overlays.
  */
+@SuppressLint("PrivateApi") // LSPosed 模块依赖反射访问隐藏 API
 final class SystemServerHook {
     private static final String TAG = MainHook.TAG + "-SystemServer";
     private static final String TARGET_PROCESS = "com.miui.home";
