@@ -6,7 +6,7 @@ Fixes themed icons on the launcher not refreshing after switching the launcher w
 
 ## Requirements
 
-- HyperOS 4 / Android 16+
+- HyperOS 4 / Android 16+ (`minSdk 36`)
 - libxposed API 102 framework
 - Module scope: `com.android.systemui` and `system`
 
@@ -14,10 +14,10 @@ Fixes themed icons on the launcher not refreshing after switching the launcher w
 
 ### SystemUI: allow wallpaper color extraction
 
-`SystemUiHook` intercepts `com.android.systemui.theme.ThemeOverlayController$2.onColorsChanged(WallpaperColors, int, int)`:
+`SystemUiHook` intercepts `ThemeOverlayController`'s `onColorsChanged(WallpaperColors, int, int)` listener (the listener class is resolved at runtime):
 
-- When `which & 1 != 0` (launcher wallpaper), the colors are non-null, and differ from the current value, it resets the deferred state and calls `ThemeOverlayController.handleWallpaperColors` directly, bypassing HyperOS's blocking of wallpaper sources such as `com.miui.aod` so Monet recolors immediately after a wallpaper change.
-- For lock screen wallpapers, null colors, unknown controllers, or unchanged colors, it calls `chain.proceed()` unchanged.
+- For callbacks with `which & 1 != 0` (launcher wallpaper) and non-null colors, it first calls `chain.proceed()` (the original listener logic), then reads the wallpaper source from `Settings.Secure`'s `wallpaper_changed_*`: only `com.miui.aod` / `com.miui.android.fashiongallery` (the sources HyperOS returns early for) reset the deferred state and call `ThemeOverlayController.handleWallpaperColors` manually, so Monet recolors immediately after a wallpaper change; other sources are handled by the original logic. If the source cannot be read, it falls back to comparing whether `mCurrentColors` was updated.
+- Lock screen wallpapers, null colors, unknown controllers, and similar cases go through `chain.proceed()` unchanged.
 
 ### system_server: refresh launcher after screen-off
 
@@ -52,20 +52,40 @@ Limited by the launcher's icon cache mechanism, this module cannot achieve insta
 pwsh -File build.ps1
 ```
 
-- JDK and Android SDK Platform / Build Tools paths are configured at the top of the script; the libxposed API jar is located in the local Gradle cache. Adjust them to your environment.
-- SDK versions, version number, and APK output name are maintained in `app/build.gradle.kts` and `build.ps1`. The output is `HyperIconRefresh-v<version>-api102.apk` in the project root.
+- The script reads the JDK and Android SDK from environment variables: `JAVA_HOME` (falls back to Android Studio's bundled JBR) and `ANDROID_HOME` / `ANDROID_SDK_ROOT` (falls back to `%LOCALAPPDATA%\Android\Sdk`); it reports a clear error if they are missing. The libxposed API jar is located in the local Gradle cache.
+- `versionCode` / `versionName` are parsed from `app/build.gradle.kts` (falling back to the 10 / 4.0.1 defaults in `build.ps1`); the output is `HyperIconRefresh-v<versionName>-api102.apk` in the project root.
 
 ## Releases
 
 Pushing a `v*` tag triggers GitHub Actions to build and sign the APK, create or update the GitHub Release, and publish the same APK to the LSPosed official module repository `Xposed-Modules-Repo/io.github.iamqwert.hypericon` (Release tag `<versionCode>-<versionName>`); it can also be triggered manually from the Actions page. The signing keystore and passwords are injected via repository Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), and `MODULE_REPO_TOKEN` is used for the official module repository; none are distributed with the repository.
 
-## Logs
+## Troubleshooting / Compatibility
 
-Filter by `HyperIconRefresh`, `HyperIconRefresh-SystemUI`, and `HyperIconRefresh-SystemServer`:
+### Compatibility
+
+- Known support: HyperOS 4 / Android 16+ (`minSdk 36`) only.
+- Tested versions / devices: the author has not published a full test matrix; public information only says HyperOS 4 / Android 16+.
+
+### Confirm the hook is active
+
+After installing and rebooting, filter logcat (keywords `HyperIconRefresh`, `HyperIconRefresh-SystemUI`, `HyperIconRefresh-SystemServer`):
 
 ```bash
 adb logcat -s HyperIconRefresh HyperIconRefresh-SystemUI HyperIconRefresh-SystemServer
 ```
+
+- A `Hooked ...` line means the corresponding hook is active, e.g. `Hooked <listenerClass>.onColorsChanged (listener resolved via ...)` (SystemUI), `Hooked WindowProcessController (v4.0.1 system-style screen-off refresh)` (system_server).
+- `Failed to install ... hook` / `hook error` means it is not active; check the same log line.
+
+### Uninstall / restore
+
+Disable the module in LSPosed and reboot. The module does not change any data; it does clear the `com.miui.home` cache, so reopen the launcher (or reboot) to restore.
+
+### Limitation
+
+Themed icons only refresh after screen off → on (see Limitations).
+
+See [docs/test-checklist.md](docs/test-checklist.md) for the manual verification checklist.
 
 ## License
 

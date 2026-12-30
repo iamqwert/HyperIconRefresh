@@ -6,7 +6,7 @@
 
 ## 要求
 
-- HyperOS 4 / Android 16+
+- HyperOS 4 / Android 16+（`minSdk 36`）
 - libxposed API 102 框架
 - 模块作用域：`com.android.systemui` 与 `system`
 
@@ -14,10 +14,10 @@
 
 ### SystemUI：壁纸取色放行
 
-`SystemUiHook` 拦截 `com.android.systemui.theme.ThemeOverlayController$2.onColorsChanged(WallpaperColors, int, int)`：
+`SystemUiHook` 拦截 `ThemeOverlayController` 的 `onColorsChanged(WallpaperColors, int, int)` 监听器（监听器类在运行时解析）：
 
-- 当 `which & 1 != 0`（桌面壁纸）且颜色非空、颜色与当前值不同时，重置延迟状态并直接调用 `ThemeOverlayController.handleWallpaperColors`，绕过 HyperOS 对 `com.miui.aod` 等壁纸来源的拦截，让换壁纸后 Monet 取色立即重算。
-- 锁屏壁纸、空颜色、未知 controller 或颜色未变化时原样 `chain.proceed()`。
+- 对 `which & 1 != 0`（桌面壁纸）且颜色非空的回调，先 `chain.proceed()` 执行原监听逻辑，再读 `Settings.Secure` 的 `wallpaper_changed_*` 壁纸来源：若为 `com.miui.aod` / `com.miui.android.fashiongallery`（HyperOS 原逻辑会提前 return 的来源），则重置延迟状态并手动调用 `ThemeOverlayController.handleWallpaperColors`，让换壁纸后 Monet 取色立即重算；其余来源交由原逻辑处理。来源读不到时退回比较 `mCurrentColors` 是否已更新。
+- 锁屏壁纸、空颜色、未知 controller 等场景原样 `chain.proceed()`。
 
 ### system_server：息屏后刷新桌面
 
@@ -52,20 +52,40 @@
 pwsh -File build.ps1
 ```
 
-- 脚本顶部配置 JDK、Android SDK Platform / Build Tools 路径，libxposed API jar 从本机 Gradle 缓存中查找；环境不同时按实际位置修改。
-- SDK 版本、版本号与 APK 输出名在 `app/build.gradle.kts` 与 `build.ps1` 中维护，产物为项目根目录下的 `HyperIconRefresh-v<version>-api102.apk`。
+- 脚本从环境变量读取 JDK 与 Android SDK：`JAVA_HOME`（未设置时回退 Android Studio 自带 JBR）、`ANDROID_HOME` / `ANDROID_SDK_ROOT`（未设置时回退 `%LOCALAPPDATA%\Android\Sdk`），找不到会给出明确报错；libxposed API jar 从本机 Gradle 缓存中查找。
+- `versionCode` / `versionName` 从 `app/build.gradle.kts` 解析（解析不到时回退 `build.ps1` 内置的 10 / 4.0.1），产物为项目根目录下的 `HyperIconRefresh-v<versionName>-api102.apk`。
 
 ## 发布
 
 推送 `v*` tag 会触发 GitHub Actions 构建并签名 APK，自动创建或更新 GitHub Release，并同步发布到 LSPosed 官方模块仓库 `Xposed-Modules-Repo/io.github.iamqwert.hypericon`（Release tag 为 `<versionCode>-<versionName>`）；也可在 Actions 页面手动触发。签名密钥库及密码通过仓库 Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`）注入，官方模块仓库发布使用 `MODULE_REPO_TOKEN`，均不随仓库分发。
 
-## 日志
+## 排查 / 兼容性
 
-过滤 `HyperIconRefresh`、`HyperIconRefresh-SystemUI`、`HyperIconRefresh-SystemServer`：
+### 兼容性
+
+- 已知只支持 HyperOS 4 / Android 16+（`minSdk 36`），其他版本不适用。
+- 已测试版本 / 设备：作者未公布完整测试矩阵，目前公开信息只说明 HyperOS 4 / Android 16+。
+
+### 确认 hook 是否生效
+
+安装并重启后，过滤 logcat（关键字 `HyperIconRefresh`、`HyperIconRefresh-SystemUI`、`HyperIconRefresh-SystemServer`）：
 
 ```bash
 adb logcat -s HyperIconRefresh HyperIconRefresh-SystemUI HyperIconRefresh-SystemServer
 ```
+
+- 出现 `Hooked ...` 行即表示对应 hook 已生效，例如 `Hooked <listenerClass>.onColorsChanged (listener resolved via ...)`（SystemUI）、`Hooked WindowProcessController (v4.0.1 system-style screen-off refresh)`（system_server）。
+- 出现 `Failed to install ... hook` / `hook error` 则未生效，查看同一行日志。
+
+### 卸载 / 恢复
+
+在 LSPosed 中停用模块后重启。模块不改数据；但会清除 `com.miui.home` 缓存，停用后重开桌面（或重启）即可恢复。
+
+### 限制
+
+主题图标需息屏 → 亮屏后才刷新（详见「局限」）。
+
+完整的手动验证步骤见 [docs/test-checklist.md](docs/test-checklist.md)。
 
 ## 许可
 

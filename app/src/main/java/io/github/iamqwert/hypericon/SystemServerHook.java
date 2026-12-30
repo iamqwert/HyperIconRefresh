@@ -8,13 +8,17 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.os.Binder;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.libxposed.api.XposedModule;
 
@@ -37,6 +41,10 @@ final class SystemServerHook {
     // belong to the same logical change before acting.
     private static final long REFRESH_DEBOUNCE_MS = 120L;
     private static final long COOLDOWN_MS = 2000L;
+    // deleteApplicationCacheFilesAsUser is asynchronous. Wait for its
+    // IPackageDataObserver.onRemoveCompleted callback, but never longer than this:
+    // the screen-off refresh must still happen if the callback is lost.
+    private static final long OBSERVER_TIMEOUT_MS = 2500L;
 
     private static final Object LOCK = new Object();
     private static int sLastNightMode = -1;
@@ -54,42 +62,34 @@ final class SystemServerHook {
 
     static void install(XposedModule module, ClassLoader classLoader) {
         try {
-            Class<?> wpcClass = Class.forName(
+            Class<?> wpcClass = requireClass(
                     "com.android.server.wm.WindowProcessController",
-                    false,
                     classLoader
             );
-            Class<?> atmClass = Class.forName(
+            Class<?> atmClass = requireClass(
                     "com.android.server.wm.ActivityTaskManagerService",
-                    false,
                     classLoader
             );
 
-            Field wpcNameField = wpcClass.getDeclaredField("mName");
-            wpcNameField.setAccessible(true);
-
-            Field wpcAtmField = wpcClass.getDeclaredField("mAtm");
-            wpcAtmField.setAccessible(true);
-
-            Field wpcUserIdField = wpcClass.getDeclaredField("mUserId");
-            wpcUserIdField.setAccessible(true);
-
-            Field wpcPidField = wpcClass.getDeclaredField("mPid");
-            wpcPidField.setAccessible(true);
-
-            Field atmContextField = atmClass.getDeclaredField("mContext");
-            atmContextField.setAccessible(true);
-
-            Field atmHandlerField = atmClass.getDeclaredField("mH");
-            atmHandlerField.setAccessible(true);
+            Field wpcNameField = requireField(wpcClass, "mName");
+            Field wpcAtmField = requireField(wpcClass, "mAtm");
+            Field wpcUserIdField = requireField(wpcClass, "mUserId");
+            Field wpcPidField = requireField(wpcClass, "mPid");
+            Field atmContextField = requireField(atmClass, "mContext");
+            Field atmHandlerField = requireField(atmClass, "mH");
 
             Field assetsSeqField = findFieldQuietly(Configuration.class, "assetsSeq");
+            if (assetsSeqField == null) {
+                Log.i(TAG, "Optional field Configuration.assetsSeq not found; assetsSeq detection disabled");
+            }
 
-            Method dispatchConfigMethod = wpcClass.getDeclaredMethod(
+            Method dispatchConfigMethod = requireMethod(
+                    wpcClass,
                     "dispatchConfiguration",
                     Configuration.class
             );
-            Method updateAssetConfigMethod = wpcClass.getDeclaredMethod(
+            Method updateAssetConfigMethod = requireMethod(
+                    wpcClass,
                     "updateAssetConfiguration",
                     int.class
             );
@@ -182,8 +182,10 @@ final class SystemServerHook {
             Log.i(TAG, "Hooked WindowProcessController (v4.0.1 system-style screen-off refresh)");
             module.log(Log.INFO, TAG, "Hooked WindowProcessController (v4.0.1 system-style screen-off refresh)");
         } catch (Throwable t) {
-            Log.e(TAG, "Failed to install system_server hook", t);
-            module.log(Log.ERROR, TAG, "Failed to install system_server hook", t);
+            String failMsg = "Failed to install system_server hook: " + t.getMessage()
+                    + " — 该 HyperOS 构建不匹配 (this HyperOS build does not match)";
+            Log.e(TAG, failMsg, t);
+            module.log(Log.ERROR, TAG, failMsg, t);
         }
     }
 
@@ -239,6 +241,7 @@ final class SystemServerHook {
             PowerManager pm = context.getSystemService(PowerManager.class);
             return pm != null && !pm.isInteractive();
         } catch (Throwable t) {
+            Log.w(TAG, "isScreenOff check failed; treating screen as on", t);
             return false;
         }
     }
@@ -249,6 +252,19 @@ final class SystemServerHook {
             Handler handler
     ) {
         try {
+            BroadcastReceiver previousReceiver;
+            synchronized (LOCK) {
+                previousReceiver = sScreenStateReceiver;
+            }
+            if (previousReceiver != null) {
+                try {
+                    context.unregisterReceiver(previousReceiver);
+                    Log.i(TAG, "Unregistered previous screen-state receiver before re-registering");
+                } catch (Throwable t) {
+                    Log.w(TAG, "Failed to unregister previous screen-state receiver (ignored)", t);
+                    module.log(Log.WARN, TAG, "Failed to unregister previous screen-state receiver (ignored)", t);
+                }
+            }
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_SCREEN_ON);
@@ -288,10 +304,13 @@ final class SystemServerHook {
                     }
                 }
             };
-            sScreenStateReceiver = receiver;
-            context.registerReceiver(receiver, filter, null, handler);
-            Log.i(TAG, "Registered ACTION_SCREEN_OFF/SCREEN_ON refresh receiver");
-            module.log(Log.INFO, TAG, "Registered ACTION_SCREEN_OFF/SCREEN_ON refresh receiver");
+            synchronized (LOCK) {
+                sScreenStateReceiver = receiver;
+            }
+            context.registerReceiver(
+                    receiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED);
+            Log.i(TAG, "Registered ACTION_SCREEN_OFF/SCREEN_ON refresh receiver (RECEIVER_NOT_EXPORTED)");
+            module.log(Log.INFO, TAG, "Registered ACTION_SCREEN_OFF/SCREEN_ON refresh receiver (RECEIVER_NOT_EXPORTED)");
         } catch (Throwable t) {
             synchronized (LOCK) {
                 sReceiverRegistered = false;
@@ -358,12 +377,13 @@ final class SystemServerHook {
             pid = sPendingPid;
             reason = sPendingReason;
         }
-        performSilentHomeRefresh(module, context, userId, pid, reason);
+        performSilentHomeRefresh(module, context, handler, userId, pid, reason);
     }
 
     private static void performSilentHomeRefresh(
             XposedModule module,
             Context context,
+            Handler handler,
             int userId,
             int lastKnownPid,
             String reason
@@ -374,26 +394,139 @@ final class SystemServerHook {
         module.log(Log.INFO, TAG, msg);
 
         // 1. Clear com.miui.home disk cache (never touches user layout/data).
+        //    deleteApplicationCacheFilesAsUser is asynchronous: the old code passed a
+        //    null observer and force-stopped the launcher immediately, so the cache
+        //    might not have been cleared before the process was killed. Use an
+        //    IPackageDataObserver proxy and only force-stop from onRemoveCompleted.
+        final AtomicBoolean observerFinished = new AtomicBoolean(false);
+        final Runnable forceStopNow = () -> {
+            if (observerFinished.compareAndSet(false, true)) {
+                if (!isScreenOff(context)) {
+                    synchronized (LOCK) {
+                        sPendingRefresh = true;
+                    }
+                    String m = "Refresh aborted before forceStop: screen became interactive; "
+                            + "keeping pending for next screen-off";
+                    Log.i(TAG, m);
+                    module.log(Log.INFO, TAG, m);
+                    return;
+                }
+                forceStopHomePackage(module, context, userId, lastKnownPid);
+            }
+        };
+        final Runnable observerTimeout = () -> {
+            if (observerFinished.compareAndSet(false, true)) {
+                if (!isScreenOff(context)) {
+                    synchronized (LOCK) {
+                        sPendingRefresh = true;
+                    }
+                    String m = "Observer timeout after screen became interactive; "
+                            + "keeping pending for next screen-off";
+                    Log.i(TAG, m);
+                    module.log(Log.INFO, TAG, m);
+                    return;
+                }
+                String timeoutMsg = "deleteApplicationCacheFilesAsUser observer timeout after "
+                        + OBSERVER_TIMEOUT_MS + "ms; force-stopping com.miui.home anyway";
+                Log.w(TAG, timeoutMsg);
+                module.log(Log.WARN, TAG, timeoutMsg);
+                forceStopHomePackage(module, context, userId, lastKnownPid);
+            }
+        };
+
+        boolean observerArmed = false;
         try {
             PackageManager pm = context.getPackageManager();
             if (pm != null) {
                 Class<?> observerClass = Class.forName("android.content.pm.IPackageDataObserver");
-                try {
-                    Method m = pm.getClass().getMethod(
-                            "deleteApplicationCacheFilesAsUser",
-                            String.class, int.class, observerClass);
-                    m.invoke(pm, TARGET_PROCESS, userId, null);
-                } catch (NoSuchMethodException ignored) {
-                    Method m = pm.getClass().getMethod(
-                            "deleteApplicationCacheFiles", String.class, observerClass);
-                    m.invoke(pm, TARGET_PROCESS, null);
+                ClassLoader observerLoader = observerClass.getClassLoader();
+                if (observerLoader == null) {
+                    observerLoader = SystemServerHook.class.getClassLoader();
+                }
+                final Binder observerBinder = new Binder();
+                InvocationHandler invocationHandler = (proxy, method, args) -> {
+                    String methodName = method.getName();
+                    if ("onRemoveCompleted".equals(methodName)) {
+                        boolean succeeded = args != null
+                                && args.length > 1
+                                && Boolean.TRUE.equals(args[1]);
+                        String callbackMsg = "deleteApplicationCacheFilesAsUser onRemoveCompleted: package="
+                                + (args != null && args.length > 0 ? args[0] : null)
+                                + ", succeeded=" + succeeded;
+                        Log.i(TAG, callbackMsg);
+                        module.log(Log.INFO, TAG, callbackMsg);
+                        handler.post(forceStopNow);
+                        return null;
+                    }
+                    if ("toString".equals(methodName)) {
+                        return "IPackageDataObserver proxy";
+                    }
+                    if ("hashCode".equals(methodName)) {
+                        return System.identityHashCode(proxy);
+                    }
+                    if ("equals".equals(methodName)) {
+                        return args != null && args.length == 1 && proxy == args[0];
+                    }
+                    if ("asBinder".equals(methodName)) {
+                        return observerBinder;
+                    }
+                    return null;
+                };
+                Object observer = Proxy.newProxyInstance(
+                        observerLoader,
+                        new Class<?>[] { observerClass },
+                        invocationHandler
+                );
+                boolean deleteRequested = invokeDeleteApplicationCache(pm, observerClass, observer, userId);
+                if (deleteRequested) {
+                    // Mark armed only after the timeout is posted, so a postDelayed
+                    // failure still falls through to the direct-forceStop fallback.
+                    handler.postDelayed(observerTimeout, OBSERVER_TIMEOUT_MS);
+                    observerArmed = true;
+                    String armedMsg = "Armed IPackageDataObserver for deleteApplicationCacheFilesAsUser; "
+                            + "waiting for onRemoveCompleted (timeout " + OBSERVER_TIMEOUT_MS + "ms)";
+                    Log.i(TAG, armedMsg);
+                    module.log(Log.INFO, TAG, armedMsg);
                 }
             }
         } catch (Throwable t) {
-            Log.w(TAG, "Failed to clear com.miui.home cache", t);
-            module.log(Log.WARN, TAG, "Failed to clear com.miui.home cache", t);
+            Log.w(TAG, "Failed to arm cache-clear observer; falling back to direct forceStop", t);
+            module.log(Log.WARN, TAG, "Failed to arm cache-clear observer; falling back to direct forceStop", t);
         }
 
+        if (!observerArmed) {
+            // Proxy construction/invocation failed (or pm is null): keep the
+            // original behaviour and force-stop com.miui.home immediately.
+            forceStopNow.run();
+        }
+    }
+
+    private static boolean invokeDeleteApplicationCache(
+            PackageManager pm,
+            Class<?> observerClass,
+            Object observer,
+            int userId
+    ) throws Throwable {
+        try {
+            Method m = pm.getClass().getMethod(
+                    "deleteApplicationCacheFilesAsUser",
+                    String.class, int.class, observerClass);
+            Object ret = m.invoke(pm, TARGET_PROCESS, userId, observer);
+            return !Boolean.FALSE.equals(ret);
+        } catch (NoSuchMethodException ignored) {
+            Method m = pm.getClass().getMethod(
+                    "deleteApplicationCacheFiles", String.class, observerClass);
+            Object ret = m.invoke(pm, TARGET_PROCESS, observer);
+            return !Boolean.FALSE.equals(ret);
+        }
+    }
+
+    private static void forceStopHomePackage(
+            XposedModule module,
+            Context context,
+            int userId,
+            int lastKnownPid
+    ) {
         // 2. Restart com.miui.home silently while screen is off so IconCacheV2 reloads fresh icons.
         try {
             ActivityManager am = context.getSystemService(ActivityManager.class);
@@ -418,12 +551,45 @@ final class SystemServerHook {
         }
     }
 
+    private static Class<?> requireClass(String name, ClassLoader classLoader) {
+        try {
+            return Class.forName(name, false, classLoader);
+        } catch (Throwable t) {
+            throw new IllegalStateException(
+                    "Required class not found: " + name
+                            + " — 该 HyperOS 构建不匹配 (this HyperOS build does not match)", t);
+        }
+    }
+
+    private static Field requireField(Class<?> clazz, String name) {
+        try {
+            Field f = clazz.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (Throwable t) {
+            throw new IllegalStateException(
+                    "Required field not found: " + clazz.getName() + "." + name
+                            + " — 该 HyperOS 构建不匹配 (this HyperOS build does not match)", t);
+        }
+    }
+
+    private static Method requireMethod(Class<?> clazz, String name, Class<?>... parameterTypes) {
+        try {
+            return clazz.getDeclaredMethod(name, parameterTypes);
+        } catch (Throwable t) {
+            throw new IllegalStateException(
+                    "Required method not found: " + clazz.getName() + "." + name
+                            + " — 该 HyperOS 构建不匹配 (this HyperOS build does not match)", t);
+        }
+    }
+
     private static Field findFieldQuietly(Class<?> clazz, String name) {
         try {
             Field f = clazz.getDeclaredField(name);
             f.setAccessible(true);
             return f;
         } catch (Throwable ignored) {
+            Log.i(TAG, "Optional field not found: " + clazz.getName() + "." + name + " (continuing)");
             return null;
         }
     }
